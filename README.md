@@ -28,7 +28,9 @@ The agent on each device connects out to ctrlpanel, so you open no ports and nee
 <p align="center">
   <a href="https://ctrlpanel.cc"><img src="media/cta-trial.svg" alt="Try 7 days free" height="48"></a>
   <br>
-  <sub>Everything in Max, on one device. No card needed.</sub>
+  <sub>✓ Everything in Max, on one device. No card needed</sub>
+  <br>
+  <sub>✓ Runs without being flagged by Windows Defender</sub>
 </p>
 
 <p align="center">
