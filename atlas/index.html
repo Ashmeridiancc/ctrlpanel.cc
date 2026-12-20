@@ -1,0 +1,730 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ctrlpanel · Codebase atlas</title>
+<meta name="description" content="How ctrlpanel is built: size, growth and activity of the codebase, drawn from its git history.">
+<style>
+@font-face{font-family:"Inter";font-style:normal;font-weight:100 900;font-display:swap;src:url(fonts/inter-latin-wght-normal.woff2) format("woff2")}
+@font-face{font-family:"IBM Plex Mono";font-style:normal;font-weight:400;font-display:swap;src:url(fonts/ibm-plex-mono-latin-400-normal.woff2) format("woff2")}
+@font-face{font-family:"IBM Plex Mono";font-style:normal;font-weight:500;font-display:swap;src:url(fonts/ibm-plex-mono-latin-500-normal.woff2) format("woff2")}
+/* Tokens from ctrlpanel's ui/lr.css: graphite, one cobalt accent, status LEDs only with meaning */
+:root{
+  color-scheme:light dark;
+  --bg:light-dark(#f8f8f6,#0b0b0d); --bg2:light-dark(#fff,#141417); --bg3:light-dark(#f1f1ef,#1c1c20); --side:light-dark(#f3f3f1,#101013);
+  --label:light-dark(#17171a,#f3f3f5); --label2:light-dark(#48484d,#c4c4ca); --label3:light-dark(#66666d,#8c8c95);
+  --sep:light-dark(rgb(0 0 0/.075),rgb(255 255 255/.08)); --border2:light-dark(rgb(0 0 0/.14),rgb(255 255 255/.16));
+  --acc:light-dark(#3e63dd,#7b96ff); --acc-hi:light-dark(#3358d4,#9db1ff);
+  --sel:color-mix(in srgb,var(--acc) 7%,transparent); --sel-ring:color-mix(in srgb,var(--acc) 22%,transparent);
+  --green:light-dark(#12a150,#34c48b); --amber:light-dark(#946200,#f6b100);
+  --tip:light-dark(#1f2530,#2a3548);
+  --card-shadow:light-dark(0 1px 2px rgb(0 0 0/.04),none);
+  /* Areas: validated categorical order (dataviz validator, light on #fff and dark on #141417); Other = neutral */
+  --a0:light-dark(#3e63dd,#7b96ff); --a1:light-dark(#f47230,#e76624); --a2:light-dark(#00b894,#00a888);
+  --a3:light-dark(#f2a600,#d28e05); --a4:light-dark(#ee7fac,#e24d8b); --a5:light-dark(#a3a3a8,#55555c);
+  --font:"Inter",-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,system-ui,sans-serif;
+  --mono:"IBM Plex Mono",ui-monospace,"SF Mono",Menlo,Consolas,monospace;
+  --ease-out:cubic-bezier(.23,1,.32,1);
+  --spring:linear(0,.0072,.0284 2.2%,.1138 4.7%,.5398 15.2%,.7412 21.7%,.8752 28.4%,.9175 31.6%,.9489 34.9%,.9875 41.8%,1.0072 49.6%,1.0123 55.8%,1.0109 64.2%,1.0027 81.6%,1);
+}
+:root[data-theme="light"]{color-scheme:light}
+:root[data-theme="dark"]{color-scheme:dark}
+*,*::before,*::after{box-sizing:border-box}
+html{background:var(--bg);scroll-behavior:smooth;scroll-padding-top:24px}
+body{margin:0;background:var(--bg);color:var(--label);font:400 14px/1.5 var(--font);letter-spacing:-.003em;-webkit-font-smoothing:antialiased;
+  font-feature-settings:"cv11","ss03";font-variant-numeric:tabular-nums}
+h1,h2,h3,p{margin:0}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+a{color:inherit;text-decoration:none}
+.mono{font-family:var(--mono);font-size:12.5px}
+.muted{color:var(--label3)}
+
+/* ═══ frame: rail + content, as in the panel */
+.app{display:grid;grid-template-columns:240px minmax(0,1fr);min-height:100dvh}
+.rail{position:sticky;top:0;height:100dvh;background:var(--side);border-right:1px solid var(--sep);display:flex;flex-direction:column;padding:20px 12px}
+.brand{display:flex;align-items:center;gap:10px;padding:0 8px 24px}
+.brand svg{width:22px;height:22px;color:var(--label)}
+.brand b{font-weight:600;font-size:15px;letter-spacing:-.02em}
+.brand span{color:var(--label3);font-size:13px}
+.nav{display:grid;gap:2px}
+.nav-h{font-size:12px;color:var(--label3);padding:14px 10px 6px}
+.nav a{display:flex;align-items:center;gap:10px;height:34px;padding:0 10px;border-radius:8px;color:var(--label2);transition:background-color 150ms var(--ease-out),color 150ms var(--ease-out)}
+.nav a svg{width:16px;height:16px;flex:none;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+@media (hover:hover){.nav a:hover{background:var(--bg3);color:var(--label)}}
+.nav a[aria-current="true"]{background:var(--sel);box-shadow:inset 0 0 0 1px var(--sel-ring);color:var(--label)}
+.rail-foot{margin-top:auto;display:grid;gap:12px;padding:0 4px}
+.head-chip{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--label2)}
+.led{width:8px;height:8px;border-radius:50%;background:var(--label3);flex:none;box-shadow:0 0 0 3px color-mix(in srgb,currentColor 0%,transparent)}
+.led.on{background:var(--green);box-shadow:0 0 0 3px color-mix(in srgb,var(--green) 18%,transparent)}
+.led.warm{background:var(--amber)}
+.seg{display:grid;grid-template-columns:repeat(3,1fr);background:var(--bg3);border-radius:8px;padding:2px}
+.seg button{height:28px;border-radius:6px;font-size:12.5px;color:var(--label2);transition:background-color 150ms var(--ease-out)}
+.seg button[aria-pressed="true"]{background:var(--bg2);color:var(--label);box-shadow:0 1px 2px rgb(0 0 0/.08),0 0 0 1px var(--sep)}
+
+main{padding:40px 32px 80px;max-width:1320px;width:100%}
+.page-head{display:flex;align-items:flex-end;justify-content:space-between;gap:24px;margin-bottom:28px;flex-wrap:wrap}
+.page-head h1{font:600 28px/1.15 var(--font);letter-spacing:-.025em}
+.page-head p{color:var(--label3);margin-top:6px}
+section{margin-top:44px;scroll-margin-top:24px}
+section>h2{font:600 17px/1.3 var(--font);letter-spacing:-.015em}
+section>.lede{color:var(--label3);margin:4px 0 16px;max-width:760px}
+.card{background:var(--bg2);border:1px solid var(--sep);border-radius:16px;box-shadow:var(--card-shadow);padding:20px}
+.card-h{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:14px;flex-wrap:wrap}
+.card-h h3{font-size:14px;font-weight:500}
+.grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.grid2.act{grid-template-columns:auto minmax(0,1fr)}
+
+/* reveal once (transform/opacity only) */
+.rv{opacity:0;transform:translateY(10px);transition:opacity 520ms var(--ease-out),transform 620ms var(--spring)}
+.rv.in{opacity:1;transform:none}
+@media (prefers-reduced-motion:reduce){.rv{transform:none;transition:opacity 200ms linear}html{scroll-behavior:auto}}
+
+/* KPI */
+.kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:16px}
+.kpi{padding:18px 20px}
+.kpi .k{color:var(--label3);font-size:13px}
+.kpi .v{font:600 30px/1.1 var(--font);letter-spacing:-.03em;margin-top:6px}
+.kpi .s{color:var(--label3);font-size:12.5px;margin-top:6px}
+.kpi svg{display:block;width:100%;height:28px;margin-top:10px}
+
+/* components = device list */
+.list{width:100%;border-collapse:collapse}
+.list th{font-weight:400;font-size:12.5px;color:var(--label3);text-align:left;padding:0 12px 10px;white-space:nowrap}
+.list td{padding:12px;border-top:1px solid var(--sep);vertical-align:middle}
+.list tr{transition:background-color 150ms var(--ease-out)}
+@media (hover:hover){.list tbody tr:hover{background:var(--bg3)}}
+.list .num{text-align:right;font-family:var(--mono);font-size:12.5px;white-space:nowrap}
+.dev{display:flex;align-items:center;gap:12px;min-width:250px}
+.dev .sw{width:10px;height:10px;border-radius:3px;flex:none}
+.dev b{font-weight:500;display:block}
+.dev small{color:var(--label3);font-size:12.5px}
+.share{display:flex;align-items:center;gap:10px;justify-content:flex-end}
+.share i{display:block;height:6px;border-radius:3px;background:var(--acc);opacity:.85}
+.st{display:inline-flex;align-items:center;gap:8px;font-size:12.5px;color:var(--label2);white-space:nowrap}
+.spark{display:block;width:150px;height:26px}
+
+/* map */
+.map-wrap{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:16px}
+.map-box{position:relative;min-height:560px}
+#map{position:absolute;inset:0;width:100%;height:100%;display:block;border-radius:10px;overflow:hidden}
+#map rect.f{stroke:var(--bg2);stroke-width:1;cursor:pointer}
+#map rect.f.sel{stroke:var(--label);stroke-width:2}
+#map text{pointer-events:none}
+.detail{border-left:1px solid var(--sep);padding-left:16px;font-size:13px;display:flex;flex-direction:column;gap:10px;min-width:0}
+.detail .path{font-family:var(--mono);font-size:12.5px;word-break:break-all;color:var(--label)}
+.detail .sum{color:var(--label2)}
+.detail dl{display:grid;grid-template-columns:auto 1fr;gap:4px 12px;margin:0}
+.detail dt{color:var(--label3)} .detail dd{margin:0;font-family:var(--mono);font-size:12.5px;text-align:right}
+.detail h4{font-size:12.5px;font-weight:500;color:var(--label3);margin:6px 0 0}
+.detail ul{list-style:none;margin:0;padding:0;display:grid;gap:2px;max-height:190px;overflow:auto}
+.detail li button{font-family:var(--mono);font-size:12px;color:var(--label2);text-align:left;padding:2px 6px;border-radius:6px;width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+@media (hover:hover){.detail li button:hover{background:var(--bg3);color:var(--label)}}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:6px;vertical-align:0}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:12.5px;color:var(--label2);margin-top:12px;align-items:center}
+.legend .sw{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+.ramp{display:inline-block;width:120px;height:8px;border-radius:4px;vertical-align:0;margin:0 6px}
+
+/* time machine controls */
+.tm{display:flex;align-items:center;gap:14px;margin-top:14px}
+.play{width:36px;height:36px;border-radius:50%;background:var(--label);color:var(--bg2);display:grid;place-items:center;flex:none;transition:transform 150ms var(--ease-out)}
+.play:active{transform:scale(.94)}
+.play svg{width:14px;height:14px;fill:currentColor}
+input[type=range]{flex:1;accent-color:var(--acc);height:20px}
+.tm .when{font-family:var(--mono);font-size:12.5px;color:var(--label2);min-width:180px;text-align:right}
+
+/* charts */
+.chart{display:block;width:100%;height:auto;overflow:visible}
+.chart text{font:11px var(--font);fill:var(--label3)}
+.chart .lab{fill:var(--label2);font-size:11.5px}
+.chart .axis{stroke:var(--sep)}
+.facts{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin-top:16px}
+.fact{padding:14px 16px}
+.fact b{display:block;font:600 20px/1.2 var(--font);letter-spacing:-.02em}
+.fact span{color:var(--label3);font-size:12.5px}
+
+/* connections */
+.links-wrap{display:grid;grid-template-columns:minmax(0,1fr) 280px;gap:16px;align-items:start}
+.rank{list-style:none;margin:0;padding:0;display:grid;gap:2px}
+.rank li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;padding:6px 8px;border-radius:8px;cursor:default;font-size:13px}
+.rank li .n{font-family:var(--mono);font-size:12px;color:var(--label2)}
+.rank li i{grid-column:1/-1;display:block;height:4px;border-radius:2px;background:var(--acc);opacity:.8}
+@media (hover:hover){.rank li:hover{background:var(--bg3)}}
+.rank li .nm{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+
+/* languages, words */
+.bars{display:grid;gap:10px}
+.bar{display:grid;grid-template-columns:110px minmax(0,1fr) 90px;gap:12px;align-items:center;font-size:13px}
+.bar .t{height:8px;border-radius:4px;background:var(--bg3);overflow:hidden}
+.bar .t i{display:block;height:100%;border-radius:4px;background:var(--acc)}
+.bar .num{text-align:right;font-family:var(--mono);font-size:12.5px;color:var(--label2)}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chip{display:inline-flex;align-items:baseline;gap:8px;padding:6px 10px;border-radius:999px;background:var(--bg3);border:1px solid var(--sep);color:var(--label)}
+.chip small{font-family:var(--mono);font-size:11.5px;color:var(--label3)}
+
+#tip{position:fixed;z-index:9;pointer-events:none;background:var(--tip);color:#f3f3f5;border-radius:8px;padding:8px 10px;font-size:12.5px;max-width:360px;
+  box-shadow:0 12px 32px -8px rgb(0 0 0/.35);opacity:0;transform:translateY(2px);transition:opacity 120ms var(--ease-out),transform 120ms var(--ease-out)}
+#tip.on{opacity:1;transform:none}
+#tip .p{font-family:var(--mono);font-size:12px;word-break:break-all}
+#tip .m{color:#c4c4ca;margin-top:2px}
+#tip .row{display:flex;justify-content:space-between;gap:16px;font-family:var(--mono);font-size:12px}
+footer{margin-top:56px;color:var(--label3);font-size:12.5px;max-width:760px}
+#probe{position:absolute;width:0;height:0;overflow:hidden}
+
+/* card mode (?card=1): one composed picture for the README */
+.cardmode .rail,.cardmode section:not(.in-card),.cardmode footer,.cardmode .lede,.cardmode .tm,.cardmode section>h2{display:none}
+.cardmode .app{display:block}
+.cardmode main{padding:32px 36px;max-width:none;display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:stretch}
+.cardmode .page-head,.cardmode #overview{grid-column:1/-1;margin:0}
+.cardmode .page-head{margin-bottom:8px}
+.cardmode section{margin:0}
+.cardmode section>.card{height:100%}
+.cardmode .map-box{min-height:330px}
+
+@media (max-width:1100px){.kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.map-wrap,.links-wrap{grid-template-columns:1fr}.detail{border-left:0;padding-left:0;border-top:1px solid var(--sep);padding-top:14px}.facts{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:900px){
+  section{scroll-margin-top:72px}.app{grid-template-columns:minmax(0,1fr)}.rail{min-width:0}.grid2.act{grid-template-columns:minmax(0,1fr)}.tm .when{min-width:0}
+  .rail{position:sticky;z-index:5;height:auto;flex-direction:row;align-items:center;padding:10px 12px;border-right:0;border-bottom:1px solid var(--sep);overflow-x:auto;gap:8px}
+  .brand{padding:0 8px 0 4px}.brand span{display:none}.nav{display:flex}.nav-h,.rail-foot,.nav a span{display:none}
+  main{padding:24px 16px 60px}.grid2{grid-template-columns:1fr}.kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .list .hide-s{display:none}.map-box{min-height:420px}
+}
+</style>
+</head>
+<body>
+<div id="probe"></div>
+<div class="app">
+  <aside class="rail">
+    <a class="brand" href="#top" aria-label="ctrlpanel">
+      <svg viewBox="0 0 256 256" aria-hidden="true"><path transform="translate(-5 -2)" fill="none" stroke="currentColor" stroke-width="40" stroke-linecap="round" d="M187.5 60.1 A62 62 0 1 0 187.5 139.9 M78 100 V214"/></svg>
+      <b>ctrlpanel</b><span>atlas</span>
+    </a>
+    <nav class="nav" id="nav"></nav>
+    <div class="rail-foot">
+      <div class="head-chip" id="headchip"></div>
+      <div class="seg" role="group" aria-label="Theme">
+        <button data-t="system">Auto</button><button data-t="light">Light</button><button data-t="dark">Dark</button>
+      </div>
+    </div>
+  </aside>
+  <main id="top">
+    <div class="page-head">
+      <div><h1>Codebase atlas</h1><p id="sub"></p></div>
+    </div>
+
+    <section id="overview" class="in-card" style="margin-top:0">
+      <div class="kpis" id="kpis"></div>
+    </section>
+
+    <section id="components">
+      <h2>Components</h2>
+      <p class="lede">ctrlpanel is a few programs that work together. Each one is listed here like a device in the panel.</p>
+      <div class="card rv" style="padding:8px 8px 4px;overflow-x:auto"><table class="list" id="areas"></table></div>
+    </section>
+
+    <section id="map-s" class="in-card">
+      <h2>Map</h2>
+      <p class="lede" id="map-lede"></p>
+      <div class="card rv">
+        <div class="card-h">
+          <h3 id="map-title">Every file, sized by lines</h3>
+          <div class="seg" id="mode" role="group" aria-label="Colour by" style="width:270px"></div>
+        </div>
+        <div class="map-wrap" id="mapwrap">
+          <div>
+            <div class="map-box"><svg id="map" aria-label="Map of the codebase"></svg></div>
+            <div class="tm">
+              <button class="play" id="play" aria-label="Play the history"><svg viewBox="0 0 16 16" id="playicon"><path d="M4 2.5v11l9.5-5.5z"/></svg></button>
+              <input type="range" id="day" min="0" value="0" aria-label="Day">
+              <span class="when" id="when"></span>
+            </div>
+            <div class="legend" id="map-legend"></div>
+          </div>
+          <aside class="detail" id="detail"></aside>
+        </div>
+      </div>
+    </section>
+
+    <section id="growth" class="in-card">
+      <h2>Growth</h2>
+      <p class="lede">Lines of code per component, day by day. Click a day to show it on the map.</p>
+      <div class="card rv"><div class="card-h"><h3>Lines per component since the first commit</h3></div><svg class="chart" id="stack"></svg><div class="legend" id="stack-legend"></div></div>
+    </section>
+
+    <section id="activity">
+      <h2>Activity</h2>
+      <p class="lede" id="act-lede"></p>
+      <div class="grid2 act">
+        <div class="card rv"><div class="card-h"><h3>Commits per day</h3></div><svg class="chart" id="cal"></svg></div>
+        <div class="card rv"><div class="card-h"><h3>Lines added and deleted</h3></div><svg class="chart" id="churn"></svg>
+          <div class="legend"><span><i class="sw" style="background:var(--acc)"></i>Added</span><span><i class="sw" style="background:var(--label3)"></i>Deleted</span></div></div>
+      </div>
+      <div class="card rv" id="punch-card" style="margin-top:16px"><div class="card-h"><h3>When the commits happen</h3><span class="muted" style="font-size:12.5px">local time</span></div><svg class="chart" id="punch"></svg></div>
+      <div class="facts" id="facts"></div>
+    </section>
+
+    <section id="links">
+      <h2>Connections</h2>
+      <p class="lede">Each dot is a C# file. A line means one file uses a type declared in the other. Point at a file to follow its lines.</p>
+      <div class="card rv links-wrap">
+        <svg class="chart" id="ring"></svg>
+        <div><div class="card-h"><h3>Used by the most files</h3></div><ul class="rank" id="rank"></ul>
+          <div class="legend"><span><i class="sw" style="background:var(--acc)"></i>Uses</span><span><i class="sw" style="background:var(--a1)"></i>Used by</span></div></div>
+      </div>
+    </section>
+
+    <section id="hotspots">
+      <h2>Hotspots</h2>
+      <p class="lede">Big files that change often are where most of the work happens. Further right is bigger, higher is changed more often.</p>
+      <div class="card rv"><svg class="chart" id="scatter"></svg></div>
+    </section>
+
+    <section id="langs">
+      <h2>Languages</h2>
+      <p class="lede">Lines of code by language.</p>
+      <div class="card rv"><div class="bars" id="langbars"></div></div>
+    </section>
+
+    <section id="words">
+      <h2>Commit vocabulary</h2>
+      <p class="lede">The words used most often in commit messages.</p>
+      <div class="card rv"><div class="chips" id="chips"></div></div>
+    </section>
+
+    <footer id="foot"></footer>
+  </main>
+</div>
+<div id="tip" role="tooltip"></div>
+<script>window.ATLAS = {"day0":"2026-11-09","ndays":42,"commits":615,"tests":598,"lines":82993,"files":418,"areas":[{"name":"Relay","desc":"Server: sign-in, devices, tunnel, billing","n":12268,"files":46,"c":179,"last":41,"touch":[0,7,10,8,6,0,4,0,8,6,8,1,0,1,0,1,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,2,0,0,20,29,22,16,17,10,3],"net":[0,1948,559,820,487,0,415,0,82,775,236,0,0,213,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,6,0,0,1687,1752,1220,808,434,544,282]},{"name":"Panel","desc":"Web UI in the browser","n":17152,"files":51,"c":291,"last":41,"touch":[0,7,12,14,14,1,3,0,2,10,24,8,1,1,0,7,0,0,0,0,0,0,2,5,0,1,0,0,0,0,2,0,6,0,0,44,24,27,15,27,29,5],"net":[0,2113,3234,650,2163,73,602,0,13,603,690,105,0,157,0,228,0,0,0,0,0,0,152,102,0,22,0,0,0,0,-266,0,61,0,0,1268,1355,1054,619,1123,884,114]},{"name":"Agent","desc":"Runs on each device","n":28085,"files":118,"c":230,"last":41,"touch":[21,13,25,16,13,6,13,0,6,9,15,5,13,3,0,3,0,0,0,0,0,0,3,7,0,1,0,0,0,0,1,0,3,0,0,6,5,5,5,12,17,4],"net":[8702,3577,-401,4181,2426,449,1088,0,372,1295,1414,-31,2,3,0,407,0,0,0,0,0,0,544,197,0,173,0,0,0,0,3,0,23,0,0,345,130,117,197,1110,1671,91]},{"name":"Tests","desc":"xUnit tests","n":9425,"files":104,"c":199,"last":41,"touch":[9,7,6,9,12,5,12,0,6,8,12,0,2,1,0,1,0,0,0,0,0,0,3,3,0,1,0,0,0,0,1,0,1,0,0,16,14,16,11,18,20,5],"net":[1140,483,-53,588,720,133,767,0,262,622,456,0,1,98,0,149,0,0,0,0,0,0,96,61,0,2,0,0,0,0,3,0,16,0,0,601,357,631,348,566,1135,243]},{"name":"Stub","desc":"Small loader for the agent","n":1051,"files":4,"c":6,"last":40,"touch":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,4,0,2,0],"net":[0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,1010,0,41,0]},{"name":"Other","desc":"Tools, deploy, docs","n":15012,"files":95,"c":310,"last":41,"touch":[29,17,27,30,25,7,14,0,16,13,22,3,11,1,0,7,0,0,0,0,0,0,1,0,0,1,0,0,0,0,1,0,0,0,0,8,40,11,7,1,17,1],"net":[642,2428,1404,2081,1837,56,1272,0,237,985,738,113,43,18,0,36,0,0,0,0,0,0,3,0,0,7,0,0,0,0,0,0,0,0,0,124,798,924,218,9,1036,3]}],"days":[[29,10891,407],[19,11071,522],[31,11937,7194],[32,10527,2207],[28,10477,2844],[9,1087,376],[18,4534,390],[0,0,0],[17,2981,2015],[17,4449,169],[40,9156,5622],[18,334,147],[16,771,725],[4,501,12],[0,0,0],[13,967,147],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[5,799,4],[8,396,36],[0,0,0],[1,204,0],[0,0,0],[0,0,0],[0,0,0],[0,0,0],[3,965,1225],[0,0,0],[7,153,47],[0,0,0],[0,0,0],[52,5309,1284],[66,5545,1153],[43,5043,1097],[31,3376,176],[36,4261,1019],[62,6342,1031],[10,1057,324]],"langs":[["C#",49662,265],["JavaScript",11223,26],["Python",9865,61],["CSS",3520,9],["Markdown",3021,8],["HTML",3018,9],["Other",1160,16],["Shell",662,9],["Config",466,14],["Rust",396,1]],"areaLangs":[[["C#",12239],["Config",29]],[["JavaScript",11223],["CSS",3520],["HTML",2049],["Other",339],["Config",21]],[["C#",28030],["Config",55]],[["C#",9393],["Config",32]],[["Other",637],["Rust",396],["Config",18]],[["Python",9865],["Markdown",3021],["HTML",969],["Shell",662],["Config",311],["Other",184]]],"streak":7,"activeDays":26,"busiest":[36,66],"added":113133,"deleted":30173,"public":true};</script>
+<script type="module">
+const D = window.ATLAS ?? await fetch("code.json").then(r => r.json());
+const PUB = D.public, $ = s => document.querySelector(s), NS = "http://www.w3.org/2000/svg";
+const S = (t, a = {}, p, txt) => { const e = document.createElementNS(NS, t); for (const k in a) e.setAttribute(k, a[k]); if (txt != null) e.textContent = txt; p?.append(e); return e; };
+const esc = s => String(s).replace(/[<>&"]/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;" })[c]);
+const N = n => Math.round(n).toLocaleString("en-US");
+const dayDate = i => { const d = new Date(D.day0 + "T12:00:00"); d.setDate(d.getDate() + i); return d; };
+const fmtDay = (i, y) => dayDate(i).toLocaleDateString("en-US", { month: "short", day: "numeric", ...(y ? { year: "numeric" } : {}) });
+const last = D.ndays - 1;
+const q = new URLSearchParams(location.search);
+if (q.has("card")) document.documentElement.classList.add("cardmode");
+const AREAS = D.areas;
+
+// ═══ theme (same three choices as the panel's user menu)
+const setTheme = t => {
+  if (t === "system") delete document.documentElement.dataset.theme; else document.documentElement.dataset.theme = t;
+  document.querySelectorAll(".seg [data-t]").forEach(b => b.setAttribute("aria-pressed", b.dataset.t === t));
+  try { localStorage.setItem("atlas-theme", t); } catch {}
+};
+setTheme(q.get("theme") ?? (() => { try { return localStorage.getItem("atlas-theme"); } catch {} })() ?? "system");
+document.querySelectorAll(".seg [data-t]").forEach(b => b.onclick = () => { setTheme(b.dataset.t); redraw(); });
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => redraw());
+
+// colours resolved from the CSS tokens (light-dark() is only resolved on real properties)
+let C;
+const rgb = s => s.match(/[\d.]+/g).slice(0, 3).map(Number);
+function readColors() {
+  const p = $("#probe"), get = v => { p.style.color = `var(${v})`; return rgb(getComputedStyle(p).color); };
+  C = { acc: get("--acc"), bg2: get("--bg2"), bg3: get("--bg3"), label: get("--label"), label3: get("--label3"), a: AREAS.map((_, i) => get(`--a${i}`)) };
+}
+const css = c => `rgb(${c.map(Math.round).join(" ")})`;
+const mix = (a, b, t) => a.map((x, i) => x + (b[i] - x) * t);
+const lum = c => { const l = c.map(v => { v /= 255; return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; }); return .2126 * l[0] + .7152 * l[1] + .0722 * l[2]; };
+const inkOn = c => lum(c) > .36 ? "#17171a" : "#ffffff";
+const seq = t => mix(C.bg3, C.acc, .1 + .9 * Math.max(0, Math.min(1, t)));   // one hue, faint → full
+
+// ═══ tooltip
+const tip = $("#tip");
+const showTip = (html, e) => { tip.innerHTML = html; tip.classList.add("on"); moveTip(e); };
+const moveTip = e => { const r = tip.getBoundingClientRect(); tip.style.left = Math.min(e.clientX + 14, innerWidth - r.width - 8) + "px"; tip.style.top = (e.clientY + 16 + r.height > innerHeight ? e.clientY - r.height - 12 : e.clientY + 16) + "px"; };
+const hideTip = () => tip.classList.remove("on");
+
+// ═══ nav + head
+const ICON = {
+  overview: "M2.5 8.5h3l2-5 2.5 9 2-4h1.5", components: "M2.5 3.5h11v6h-11zM5.5 12.5h5M8 9.5v3", "map-s": "M2.5 2.5h6v6h-6zM8.5 2.5h5v4h-5zM8.5 6.5h5v7h-5zM2.5 8.5h6v5h-6z",
+  growth: "M2.5 13.5l4-5 3 2.5 4-7.5", activity: "M2.5 4.5h11v9h-11zM2.5 7.5h11M5.5 2.5v3M10.5 2.5v3", links: "M4 4a1.5 1.5 0 1 0 0 .01M12 4a1.5 1.5 0 1 0 0 .01M8 12a1.5 1.5 0 1 0 0 .01M5 5l2.2 5.6M11 5l-2.2 5.6M5.5 4h5",
+  hotspots: "M3 13l1-2M6 9.5a1 1 0 1 0 0 .01M10 6a1 1 0 1 0 0 .01M12.5 3.5a1 1 0 1 0 0 .01M2.5 13.5h11M2.5 2.5v11", langs: "M5.5 4.5l-3 3.5 3 3.5M10.5 4.5l3 3.5-3 3.5", words: "M2.5 4.5h11M2.5 8h8M2.5 11.5h10",
+};
+const SECTIONS = [["overview", "Overview"], ["components", "Components"], ["map-s", "Map"], ["growth", "Growth"], ["activity", "Activity"],
+  ...(PUB ? [] : [["links", "Connections"], ["hotspots", "Hotspots"]]), ["langs", "Languages"], ...(PUB ? [] : [["words", "Vocabulary"]])];
+if (PUB) for (const id of ["links", "hotspots", "words", "punch-card"]) $("#" + id).remove();
+$("#nav").innerHTML = `<div class="nav-h">Codebase</div>` + SECTIONS.map(([id, t]) => `<a href="#${id}" data-s="${id}"><svg viewBox="0 0 16 16"><path d="${ICON[id]}"/></svg><span>${t}</span></a>`).join("");
+const spy = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) document.querySelectorAll(".nav a").forEach(a => a.setAttribute("aria-current", a.dataset.s === e.target.id)); }, { rootMargin: "-30% 0px -65% 0px" });
+SECTIONS.forEach(([id]) => spy.observe($("#" + id)));
+const rv = new IntersectionObserver(es => { for (const e of es) if (e.isIntersecting) { e.target.classList.add("in"); rv.unobserve(e.target); } }, { rootMargin: "0px 0px -8% 0px" });
+document.querySelectorAll(".rv").forEach(x => q.has("card") ? x.classList.add("in") : rv.observe(x));
+
+if (q.has("card")) $("#stack-legend").remove();
+$("#sub").textContent = `${N(D.lines)} lines in ${N(D.files)} files, written over ${D.ndays} days · ${fmtDay(last, true)}`;
+$("#headchip").innerHTML = PUB ? `<span class="led on"></span>${N(D.commits)} commits` : `<span class="led on"></span><span class="mono">HEAD ${esc(D.head)}</span>`;
+$("#foot").innerHTML = PUB
+  ? `Drawn from the git history of ctrlpanel's private repository. Only totals per component are shown: no file names, no code. Sizes on earlier days come from lines added minus lines deleted.`
+  : `Drawn from the git history at <span class="mono">${esc(D.head)}</span>. Sizes on earlier days come from lines added minus lines deleted along the main line of history. Connections count only types whose name matches their file.`;
+
+// ═══ derived series
+const cum = AREAS.map((a, i) => { let s = 0; return a.net.map((v, d) => d === last ? a.n : Math.max(0, s += v)); });
+const totalAt = d => cum.reduce((s, c) => s + c[d], 0);
+const F = PUB ? [] : D.fileList.map((f, i) => {
+  const dense = new Float32Array(D.ndays); let j = 0, v = 0;
+  for (let d = 0; d < D.ndays; d++) { while (j < f.h.length && f.h[j][0] <= d) v = f.h[j++][1]; dense[d] = Math.max(0, v); }
+  dense[last] = f.n;
+  const parts = f.p.split("/"), rest = AREAS[f.g] && f.p.replace(/^LabRemote\.[A-Za-z]+\//, "").split("/");
+  return { ...f, i, dense, name: parts.at(-1), folder: f.p.startsWith("LabRemote.") ? rest.slice(0, -1).slice(0, 2).join("/") : parts.slice(0, -1).slice(0, 1).join("/") };
+});
+const out = {}, inn = {};
+if (!PUB) for (const [a, b] of D.edges) { (out[a] ??= []).push(b); (inn[b] ??= []).push(a); }
+
+// ═══ KPIs
+const niceStep = mx => [1, 2, 2.5, 5, 10].map(m => m * 10 ** Math.floor(Math.log10(mx / 4))).find(s => mx / s <= 5);
+function sparkPath(vals, w, h) { const mx = Math.max(...vals) || 1; return vals.map((v, i) => `${i ? "L" : "M"}${(i / (vals.length - 1) * w).toFixed(1)},${(h - 2 - v / mx * (h - 4)).toFixed(1)}`).join(""); }
+function drawKpis() {
+  const totals = Array.from({ length: D.ndays }, (_, d) => totalAt(d));
+  const k = [
+    ["Lines of code", N(D.lines), `+${N(D.added)} / −${N(D.deleted)} over time`, totals],
+    ["Files", N(D.files), `${AREAS.length - 1} components and tooling`, null],
+    ["Commits", N(D.commits), `${(D.commits / D.activeDays).toFixed(1)} per active day`, D.days.map(d => d[0])],
+    ["Tests", N(D.tests), "automated xUnit tests", null],
+    ["Days", N(D.ndays), `since ${fmtDay(0, true)}`, null],
+  ];
+  $("#kpis").innerHTML = k.map(([t, v, s, sp]) => `<div class="card kpi"><div class="k">${t}</div><div class="v">${v}</div><div class="s">${s}</div>${sp ? `<svg viewBox="0 0 200 28" preserveAspectRatio="none"><path d="${sparkPath(sp, 200, 28)}" fill="none" stroke="var(--acc)" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/></svg>` : ""}</div>`).join("");
+}
+
+// ═══ components (device list)
+function drawAreas() {
+  const mx = Math.max(...AREAS.map(a => a.n));
+  const status = a => a.last >= last ? ["on", "Active today"] : a.last >= last - 6 ? ["warm", "This week"] : ["", "Quiet"];
+  $("#areas").innerHTML = `<thead><tr><th>Component</th><th style="text-align:right">Lines</th><th class="hide-s" style="text-align:right">Files</th><th class="hide-s" style="text-align:right">Commits</th><th class="hide-s">Last ${D.ndays} days</th><th>Status</th></tr></thead><tbody>` +
+    AREAS.map((a, i) => { const [cls, st] = status(a); return `<tr><td><div class="dev"><span class="sw" style="background:var(--a${i})"></span><div><b>${esc(a.name)}</b><small>${esc(a.desc)}</small></div></div></td>
+      <td><div class="share"><i style="width:${Math.max(3, a.n / mx * 120)}px"></i><span class="num">${N(a.n)}</span></div></td><td class="num hide-s">${N(a.files)}</td><td class="num hide-s">${N(a.c)}</td>
+      <td class="hide-s"><svg class="spark" viewBox="0 0 150 26" data-a="${i}"></svg></td><td><span class="st" title="Last change ${fmtDay(a.last)}"><span class="led ${cls}"></span>${st}</span></td></tr>`; }).join("") + "</tbody>";
+  document.querySelectorAll("#areas .spark").forEach(svg => {
+    const t = AREAS[+svg.dataset.a].touch, mx = Math.max(...AREAS.flatMap(a => a.touch)), bw = 150 / t.length;
+    t.forEach((v, d) => { if (v) S("rect", { x: d * bw + .5, y: 26 - Math.max(2, v / mx * 24), width: Math.max(1, bw - 1.5), height: Math.max(2, v / mx * 24), rx: 1, fill: `var(--a${svg.dataset.a})` }, svg); });
+    svg.onmousemove = e => { const d = Math.min(last, Math.floor(e.offsetX / svg.clientWidth * t.length)); showTip(`<div>${fmtDay(d)}</div><div class="m">${t[d]} commit${t[d] === 1 ? "" : "s"} touching ${esc(AREAS[+svg.dataset.a].name)}</div>`, e); };
+    svg.onmouseleave = hideTip;
+  });
+}
+
+// ═══ map (squarified treemap, fixed order so the layout stays calm while it grows)
+function squarify(items, x, y, w, h) {
+  const tot = items.reduce((s, d) => s + d.v, 0);
+  for (const d of items) d.w = d.h = 0;
+  const live = items.filter(d => d.v > 0);
+  if (!tot || w <= 0 || h <= 0) return;
+  const sc = w * h / tot;
+  const worst = (r, side) => { let s = 0, mx = 0, mn = Infinity; for (const d of r) { const a = d.v * sc; s += a; mx = Math.max(mx, a); mn = Math.min(mn, a); } return Math.max(side * side * mx / (s * s), s * s / (side * side * mn)); };
+  const lay = r => { const s = r.reduce((a, d) => a + d.v * sc, 0);
+    if (w >= h) { const cw = s / h; let cy = y; for (const d of r) { d.x = x; d.y = cy; d.w = cw; d.h = d.v * sc / cw; cy += d.h; } x += cw; w -= cw; }
+    else { const ch = s / w; let cx = x; for (const d of r) { d.x = cx; d.y = y; d.h = ch; d.w = d.v * sc / ch; cx += d.w; } y += ch; h -= ch; } };
+  let row = [];
+  for (let i = 0; i < live.length;) { const side = Math.min(w, h), nx = [...row, live[i]]; if (!row.length || worst(nx, side) <= worst(row, side)) { row = nx; i++; } else { lay(row); row = []; } }
+  if (row.length) lay(row);
+}
+let mode = PUB ? "area" : "churn", day = last, sel = null, mapW = 0, mapH = 0, M;
+const MODES = PUB ? [] : [["churn", "Changes"], ["age", "Last change"], ["area", "Component"]];
+if (PUB) { $("#mode").remove(); $("#detail").remove(); $("#mapwrap").style.gridTemplateColumns = "1fr"; }
+else { $("#mode").innerHTML = MODES.map(([m, t]) => `<button data-m="${m}">${t}</button>`).join(""); $("#mode").onclick = e => { const b = e.target.closest("button"); if (b) { mode = b.dataset.m; paintMap(); } }; }
+$("#map-title").textContent = PUB ? "Components and their languages, sized by lines" : "Every file, sized by lines";
+$("#map-lede").textContent = PUB ? "Each block is one component, split by language. Press play to watch it grow from the first commit." : "Every rectangle is a file. Press play to watch the codebase grow from the first commit, or click a file for details.";
+const maxC = PUB ? 1 : Math.max(...F.map(f => f.c));
+function buildMap() {
+  const svg = $("#map"); svg.replaceChildren();
+  M = { gFill: S("g", {}, svg), gFrame: S("g", {}, svg), gText: S("g", {}, svg), gEdge: S("g", {}, svg), areas: [] };
+  const order = AREAS.map((a, i) => i).sort((a, b) => AREAS[b].n - AREAS[a].n);
+  for (const ai of order) {
+    const A = { ai, folders: [] };
+    if (PUB) A.leaves = D.areaLangs[ai].map(([l, n]) => ({ name: l, n, r: S("rect", { class: "f" }, M.gFill) }));
+    else {
+      const byF = {};
+      for (const f of F.filter(f => f.g === ai)) (byF[f.folder] ??= { name: f.folder, files: [] }).files.push(f);
+      A.folders = Object.values(byF).map(fo => ({ ...fo, n: fo.files.reduce((s, f) => s + f.n, 0) })).sort((a, b) => b.n - a.n);
+      for (const fo of A.folders) { fo.files.sort((a, b) => b.n - a.n); for (const f of fo.files) { f.r = S("rect", { class: "f", rx: 2 }, M.gFill); f.r.dataset.i = f.i; } fo.label = S("text", { "font-size": 10.5, fill: "var(--label3)" }, M.gText); }
+    }
+    A.frame = S("rect", { fill: "none", stroke: `var(--a${ai})`, "stroke-width": 1.5, rx: 6, "stroke-opacity": .55 }, M.gFrame);
+    A.label = S("text", { "font-size": 12.5, "font-weight": 600, fill: "var(--label)" }, M.gText);
+    A.sub = S("tspan", { "font-weight": 400, fill: "var(--label3)", "font-family": "var(--mono)", "font-size": 11 });
+    M.areas.push(A);
+  }
+}
+function layoutMap(d, showText = true) {
+  const t = Math.floor(d), fr = d - t, val = arr => t >= last ? arr[last] : arr[t] + (arr[t + 1] - arr[t]) * fr;
+  for (const A of M.areas) A.v = PUB ? val(cum[A.ai]) : A.folders.reduce((s, fo) => s + fo.files.reduce((s2, f) => s2 + (f.v = val(f.dense)), 0), 0);
+  // area totals in a fixed order; sizes scale with the total of that day so growth is visible
+  const total = M.areas.reduce((s, A) => s + A.v, 0), full = D.lines, frac = Math.sqrt(Math.min(1, total / full));
+  const w = mapW * frac, h = mapH * frac, ox = (mapW - w) / 2, oy = (mapH - h) / 2;
+  squarify(M.areas, ox, oy, w, h);
+  for (const A of M.areas) {
+    const head = A.w > 60 && A.h > 44 ? 22 : 0, P = 3;
+    A.frame.setAttribute("x", A.x + 1); A.frame.setAttribute("y", A.y + 1); A.frame.setAttribute("width", Math.max(0, A.w - 2)); A.frame.setAttribute("height", Math.max(0, A.h - 2));
+    A.frame.style.display = A.w > 2 ? "" : "none";
+    const ix = A.x + P, iy = A.y + P + head, iw = A.w - 2 * P, ih = A.h - 2 * P - head;
+    const name = AREAS[A.ai].name;
+    A.label.textContent = name; A.label.setAttribute("x", A.x + 8); A.label.setAttribute("y", A.y + 16);
+    if (A.w > name.length * 8 + 90) { A.sub.textContent = "  " + N(A.v); A.label.append(A.sub); }
+    A.label.style.display = head ? "" : "none";
+    if (PUB) {
+      const scale = A.v / AREAS[A.ai].n;
+      for (const L of A.leaves) L.v = L.n * scale;
+      squarify(A.leaves, ix, iy, iw, ih);
+      for (const L of A.leaves) setRect(L.r, L);
+      continue;
+    }
+    for (const fo of A.folders) fo.v = fo.files.reduce((s, f) => s + f.v, 0);
+    squarify(A.folders, ix, iy, iw, ih);
+    for (const fo of A.folders) {
+      const fh = showText && fo.name && fo.w > 80 && fo.h > 60 ? 15 : 0;
+      squarify(fo.files, fo.x + 1, fo.y + 1 + fh, fo.w - 2, fo.h - 2 - fh);
+      for (const f of fo.files) setRect(f.r, f);
+      fo.label.style.display = fh ? "" : "none";
+      if (fh) { fo.label.setAttribute("x", fo.x + 4); fo.label.setAttribute("y", fo.y + 11); fo.label.textContent = fo.name + "/"; }
+    }
+  }
+  if (showText) labelLeaves(); else M.gText.querySelectorAll(".fl").forEach(x => x.remove());
+}
+function setRect(r, o) { const on = o.w > 1.2 && o.h > 1.2; r.style.display = on ? "" : "none"; if (on) { r.setAttribute("x", o.x + .5); r.setAttribute("y", o.y + .5); r.setAttribute("width", o.w - 1); r.setAttribute("height", o.h - 1); } }
+function fillOf(f) {
+  if (mode === "area") return C.a[f.g];
+  if (mode === "age") return seq(1 - (last - f.l) / last);
+  return seq(Math.sqrt(f.c / maxC));
+}
+function paintMap() {
+  document.querySelectorAll("#mode button").forEach(b => b.setAttribute("aria-pressed", b.dataset.m === mode));
+  if (PUB) { for (const A of M.areas) A.leaves.forEach((L, k) => L.r.setAttribute("fill", css(mix(C.a[A.ai], C.bg2, k * .16)))); }
+  else for (const f of F) f.r?.setAttribute("fill", css(fillOf(f)));
+  labelLeaves();
+  const L = $("#map-legend");
+  if (mode === "area") L.innerHTML = AREAS.map((a, i) => `<span><i class="sw" style="background:var(--a${i})"></i>${esc(a.name)}</span>`).join("") + (PUB ? `<span class="muted">Fainter blocks inside a component are its other languages.</span>` : "");
+  else L.innerHTML = `<span>${mode === "age" ? "Changed long ago" : "Rarely changed"}<i class="ramp" style="background:linear-gradient(90deg,${css(seq(0))},${css(seq(1))})"></i>${mode === "age" ? "changed recently" : `changed often (up to ${maxC}×)`}</span><span class="muted">Frame colour = component</span>`;
+}
+function labelLeaves() {
+  M.gText.querySelectorAll(".fl").forEach(x => x.remove());
+  const put = (o, name, sub, fill) => {
+    if (o.w < name.length * 6.3 + 10 || o.h < 18) return;
+    const ink = inkOn(fill), t = S("text", { class: "fl", x: o.x + 5, y: o.y + 14, "font-size": 10.5, fill: ink, "fill-opacity": .9 }, M.gText, name);
+    if (sub && o.h > 32 && o.w > sub.length * 6.3 + 10) S("text", { class: "fl", x: o.x + 5, y: o.y + 27, "font-size": 10, "font-family": "var(--mono)", fill: ink, "fill-opacity": .65 }, M.gText, sub);
+    return t;
+  };
+  if (PUB) { for (const A of M.areas) A.leaves.forEach((L, k) => put(L, L.name, N(L.v), mix(C.a[A.ai], C.bg2, k * .16))); return; }
+  for (const f of F) if (f.r && f.w) put(f, f.name, N(f.v), fillOf(f));
+}
+function sizeMap() {
+  const box = $("#map").getBoundingClientRect();
+  if (!box.width) return;
+  mapW = box.width; mapH = box.height; $("#map").setAttribute("viewBox", `0 0 ${mapW} ${mapH}`);
+  layoutMap(day); paintMap();
+}
+const dayIn = $("#day"); dayIn.max = last; dayIn.value = last;
+const setWhen = d => { const t = Math.min(last, Math.round(d)); $("#when").textContent = `${fmtDay(t, true)} · ${N(totalAt(t))} lines`; };
+dayIn.oninput = () => { stop(); day = +dayIn.value; layoutMap(day); paintMap(); setWhen(day); if (sel) select(sel); };
+let raf = 0;
+function stop() { if (!raf) return; cancelAnimationFrame(raf); raf = 0; $("#playicon").innerHTML = `<path d="M4 2.5v11l9.5-5.5z"/>`; layoutMap(day); paintMap(); if (sel) select(sel); }
+$("#play").onclick = () => {
+  if (raf) return stop();
+  $("#playicon").innerHTML = `<path d="M4 2.5h3v11H4zM9 2.5h3v11H9z"/>`;
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let t0 = null; const from = day >= last ? 0 : day, dur = reduce ? 1 : 9000 * (last - from) / last;
+  const step = ts => {
+    t0 ??= ts; const k = Math.min(1, (ts - t0) / dur);
+    day = from + (last - from) * k;
+    dayIn.value = Math.round(day); setWhen(day); layoutMap(day, false); if (PUB) paintMap();
+    if (k < 1) raf = requestAnimationFrame(step);
+    else { raf = 0; day = last; $("#playicon").innerHTML = `<path d="M4 2.5v11l9.5-5.5z"/>`; layoutMap(day); paintMap(); if (sel) select(sel); }
+  };
+  M.gEdge.replaceChildren();
+  if (!PUB) for (const f of F) f.r.setAttribute("fill", css(fillOf(f)));
+  raf = requestAnimationFrame(step);
+};
+// hover + click on files
+const mapSvg = $("#map");
+mapSvg.addEventListener("mousemove", e => {
+  const r = e.target.closest("rect.f");
+  if (!r) return hideTip();
+  if (PUB) { const A = M.areas.find(A => A.leaves.some(L => L.r === r)), L = A.leaves.find(L => L.r === r);
+    return showTip(`<div><b style="color:#fff">${esc(AREAS[A.ai].name)}</b> · ${esc(L.name)}</div><div class="m">${N(L.v)} lines</div>`, e); }
+  const f = F[r.dataset.i];
+  showTip(`<div class="p">${esc(f.p)}</div><div class="m">${N(f.v ?? f.n)} lines · changed ${f.c}× · last ${fmtDay(f.l)}</div>${f.s ? `<div class="m">${esc(f.s)}</div>` : ""}`, e);
+});
+mapSvg.addEventListener("mouseleave", hideTip);
+mapSvg.addEventListener("click", e => { const r = e.target.closest("rect.f"); if (r && !PUB) select(F[r.dataset.i]); });
+function select(f) {
+  sel?.r.classList.remove("sel"); sel = f; M.gEdge.replaceChildren();
+  if (!f) return detailEmpty();
+  f.r.classList.add("sel"); f.r.parentNode.append(f.r);
+  const cx = o => o.x + o.w / 2, cy = o => o.y + o.h / 2;
+  const arc = (a, b, col) => { if (!b.w) return; const mx = (cx(a) + cx(b)) / 2, my = (cy(a) + cy(b)) / 2 - Math.hypot(cx(a) - cx(b), cy(a) - cy(b)) * .25;
+    S("path", { d: `M${cx(a)},${cy(a)} Q${mx},${my} ${cx(b)},${cy(b)}`, fill: "none", stroke: col, "stroke-width": 2, "stroke-linecap": "round" }, M.gEdge);
+    S("circle", { cx: cx(b), cy: cy(b), r: 4, fill: col, stroke: "var(--bg2)", "stroke-width": 2 }, M.gEdge); };
+  (out[f.i] ?? []).forEach(b => arc(f, F[b], "var(--acc)")); (inn[f.i] ?? []).forEach(a => arc(f, F[a], "var(--a1)"));
+  const li = arr => arr?.length ? `<ul>${arr.map(i => F[i]).sort((a, b) => b.n - a.n).map(g => `<li><button data-go="${g.i}" title="${esc(g.p)}"><span class="dot" style="background:var(--a${g.g})"></span>${esc(g.name)}</button></li>`).join("")}</ul>` : `<p class="muted">none</p>`;
+  const W = 248, H = 40, pts = Array.from(f.dense);
+  $("#detail").innerHTML = `<div class="path">${esc(f.p)}</div>${f.s ? `<p class="sum">${esc(f.s)}</p>` : ""}
+    <dl><dt>Lines</dt><dd>${N(f.n)}</dd><dt>Changed</dt><dd>${f.c}×</dd><dt>Created</dt><dd>${fmtDay(f.f)}</dd><dt>Last change</dt><dd>${fmtDay(f.l)}</dd><dt>Component</dt><dd><span class="dot" style="background:var(--a${f.g})"></span>${esc(AREAS[f.g].name)}</dd></dl>
+    <svg viewBox="0 0 ${W} ${H}" style="width:100%;height:${H}px"><path d="${sparkPath(pts, W, H)}" fill="none" stroke="var(--acc)" stroke-width="2" stroke-linejoin="round"/></svg>
+    ${f.g === undefined ? "" : `<h4><span class="dot" style="background:var(--acc)"></span>Uses ${(out[f.i] ?? []).length}</h4>${li(out[f.i])}<h4><span class="dot" style="background:var(--a1)"></span>Used by ${(inn[f.i] ?? []).length}</h4>${li(inn[f.i])}`}`;
+}
+function detailEmpty() {
+  const top = [...F].sort((a, b) => b.c - a.c).slice(0, 6);
+  $("#detail").innerHTML = `<h4 style="margin:0">Click a file</h4><p class="muted">Its details and connections appear here. Changed most often:</p><ul>${top.map(g => `<li><button data-go="${g.i}" title="${esc(g.p)}"><span class="dot" style="background:var(--a${g.g})"></span>${esc(g.name)} <span class="muted">${g.c}×</span></button></li>`).join("")}</ul>`;
+}
+if (!PUB) $("#detail").onclick = e => { const b = e.target.closest("[data-go]"); if (b) select(F[b.dataset.go]); };
+
+// ═══ growth: stacked areas, one per component, crosshair + click to set the map's day
+function drawStack() {
+  const card = q.has("card"), svg = $("#stack"), W = card ? 600 : 1000, H = card ? 430 : 280, L = 52, R = card ? 90 : 110, T = 10, B = 26; svg.replaceChildren(); svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const x = d => L + d / last * (W - L - R), mx = D.lines * 1.05, y = v => T + (1 - v / mx) * (H - T - B);
+  for (let v = 0, st = niceStep(mx); v <= mx; v += st) { S("line", { x1: L, x2: W - R, y1: y(v), y2: y(v), class: "axis" }, svg); S("text", { x: L - 8, y: y(v) + 4, "text-anchor": "end" }, svg, v ? `${v / 1000}k` : "0"); }
+  [0, Math.round(last / 3), Math.round(last * 2 / 3), last].forEach(d => S("text", { x: x(d), y: H - 6, "text-anchor": d === last ? "end" : d ? "middle" : "start" }, svg, fmtDay(d)));
+  const order = AREAS.map((_, i) => i);  // bottom = Relay, fixed component order
+  const base = new Array(D.ndays).fill(0);
+  const ends = [];
+  for (const i of order) {
+    const lo = [...base], hi = base.map((b, d) => b + cum[i][d]);
+    const top = hi.map((v, d) => `${x(d)},${y(v)}`), bot = lo.map((v, d) => `${x(d)},${y(v)}`).reverse();
+    S("path", { d: `M${top.join("L")}L${bot.join("L")}Z`, fill: `var(--a${i})`, "fill-opacity": .9 }, svg);
+    S("path", { d: `M${top.join("L")}`, fill: "none", stroke: "var(--bg2)", "stroke-width": 2 }, svg);  // 2px surface gap
+    ends.push([i, (y(lo[last]) + y(hi[last])) / 2, hi[last] - lo[last]]);
+    hi.forEach((v, d) => base[d] = v);
+  }
+  // direct labels at the right end, nudged apart
+  ends.sort((a, b) => a[1] - b[1]); for (let k = 1; k < ends.length; k++) ends[k][1] = Math.max(ends[k][1], ends[k - 1][1] + 14);
+  for (const [i, yy, v] of ends) S("text", { x: W - R + 8, y: yy + 4, class: "lab" }, svg, `${AREAS[i].name} ${(v / 1000).toFixed(1)}k`);
+  const cross = S("line", { y1: T, y2: H - B, stroke: "var(--label)", "stroke-width": 1, "stroke-opacity": 0 }, svg);
+  const hit = S("rect", { x: L, y: T, width: W - L - R, height: H - T - B, fill: "transparent", style: "cursor:pointer" }, svg);
+  const dOf = e => { const p = svg.getBoundingClientRect(); return Math.max(0, Math.min(last, Math.round(((e.clientX - p.left) / p.width * W - L) / (W - L - R) * last))); };
+  hit.onmousemove = e => { const d = dOf(e); cross.setAttribute("x1", x(d)); cross.setAttribute("x2", x(d)); cross.setAttribute("stroke-opacity", .5);
+    showTip(`<div>${fmtDay(d, true)}</div>${[...order].reverse().map(i => `<div class="row"><span><span class="dot" style="background:var(--a${i})"></span>${esc(AREAS[i].name)}</span><span>${N(cum[i][d])}</span></div>`).join("")}<div class="row" style="margin-top:4px;color:#fff"><span>Total</span><span>${N(totalAt(d))}</span></div>`, e); };
+  hit.onmouseleave = () => { cross.setAttribute("stroke-opacity", 0); hideTip(); };
+  hit.onclick = e => { stop(); day = dOf(e); dayIn.value = day; layoutMap(day); paintMap(); setWhen(day); $("#map-s").scrollIntoView({ block: "start" }); };
+  $("#stack-legend").innerHTML = AREAS.map((a, i) => `<span><i class="sw" style="background:var(--a${i})"></i>${esc(a.name)}</span>`).join("");
+}
+
+// ═══ activity
+function drawCal() {
+  const svg = $("#cal"); svg.replaceChildren();
+  const startDow = (dayDate(0).getDay() + 6) % 7, weeks = Math.ceil((D.ndays + startDow) / 7), cs = 28, g = 4, L = 34, T = 20;
+  const W = L + weeks * (cs + g), H = T + 7 * (cs + g); svg.setAttribute("viewBox", `0 0 ${W} ${H}`); svg.style.width = W + "px";
+  const mx = Math.max(...D.days.map(d => d[0]));
+  ["Mon", "", "Wed", "", "Fri", "", "Sun"].forEach((t, k) => t && S("text", { x: 0, y: T + k * (cs + g) + 15 }, svg, t));
+  let lastMonth = -1;
+  D.days.forEach(([n, a, r], d) => {
+    const k = d + startDow, wx = Math.floor(k / 7), wy = k % 7, X = L + wx * (cs + g), Y = T + wy * (cs + g);
+    const m = dayDate(d).getMonth(); if (m !== lastMonth && wy <= 1) { S("text", { x: X, y: 12 }, svg, dayDate(d).toLocaleDateString("en-US", { month: "short" })); lastMonth = m; }
+    const r_ = S("rect", { x: X, y: Y, width: cs, height: cs, rx: 5, fill: n ? css(seq(Math.sqrt(n / mx))) : css(C.bg3) }, svg);
+    r_.onmousemove = e => showTip(`<div>${fmtDay(d, true)}</div><div class="m">${n} commit${n === 1 ? "" : "s"} · +${N(a)} −${N(r)} lines</div>`, e); r_.onmouseleave = hideTip;
+  });
+}
+function drawChurn() {
+  const svg = $("#churn"), W = 860, H = 270, L = 44, B = 22; svg.replaceChildren(); svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const mx = Math.max(...D.days.map(d => Math.max(d[1], d[2]))), mid = (H - B) * .62, up = mid - 6, dn = H - B - mid - 4, bw = (W - L) / D.ndays;
+  const sc = v => Math.sqrt(v / mx);  // square-root scale: one huge day would flatten the rest
+  S("line", { x1: L, x2: W, y1: mid, y2: mid, class: "axis" }, svg);
+  S("text", { x: L - 8, y: mid - up + 8, "text-anchor": "end" }, svg, `+${(mx / 1000).toFixed(0)}k`); S("text", { x: L - 8, y: mid + 4, "text-anchor": "end" }, svg, "0");
+  [0, Math.round(last / 2), last].forEach(d => S("text", { x: L + d * bw + (d === last ? bw : 0), y: H - 4, "text-anchor": d === last ? "end" : d ? "middle" : "start" }, svg, fmtDay(d)));
+  D.days.forEach(([n, a, r], d) => {
+    const X = L + d * bw + 1, w = Math.max(1, bw - 2);
+    if (a) S("rect", { x: X, y: mid - 1 - sc(a) * up, width: w, height: sc(a) * up, rx: Math.min(2, w / 2), fill: "var(--acc)" }, svg);
+    if (r) S("rect", { x: X, y: mid + 1, width: w, height: sc(r) * dn, rx: Math.min(2, w / 2), fill: "var(--label3)", "fill-opacity": .7 }, svg);
+    const hit = S("rect", { x: L + d * bw, y: 0, width: bw, height: H - B, fill: "transparent" }, svg);
+    hit.onmousemove = e => showTip(`<div>${fmtDay(d, true)}</div><div class="row"><span>Added</span><span>+${N(a)}</span></div><div class="row"><span>Deleted</span><span>−${N(r)}</span></div>`, e); hit.onmouseleave = hideTip;
+  });
+  S("text", { x: W, y: 12, "text-anchor": "end" }, svg, "square-root scale");
+}
+function drawPunch() {
+  if (PUB) return;
+  const svg = $("#punch"), W = 1000, H = 230, L = 40, T = 10, cw = (W - L) / 24, rh = 28; svg.replaceChildren(); svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const mx = Math.max(...D.punch.flat()), days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+  days.forEach((t, w) => S("text", { x: 0, y: T + w * rh + rh / 2 + 4 }, svg, t));
+  for (let h = 0; h < 24; h += 3) S("text", { x: L + h * cw + cw / 2, y: H - 4, "text-anchor": "middle" }, svg, `${String(h).padStart(2, "0")}:00`);
+  D.punch.forEach((row, w) => row.forEach((n, h) => {
+    const cx = L + h * cw + cw / 2, cy = T + w * rh + rh / 2;
+    S("circle", { cx, cy, r: 1.5, fill: "var(--label3)", "fill-opacity": .35 }, svg);
+    if (n) S("circle", { cx, cy, r: 3 + Math.sqrt(n / mx) * 10, fill: "var(--acc)", "fill-opacity": .25 + .65 * Math.sqrt(n / mx), stroke: "var(--bg2)", "stroke-width": 2 }, svg);
+    const hit = S("rect", { x: cx - cw / 2, y: cy - rh / 2, width: cw, height: rh, fill: "transparent" }, svg);
+    hit.onmousemove = e => showTip(`<div>${days[w]}, ${String(h).padStart(2, "0")}:00–${String(h).padStart(2, "0")}:59</div><div class="m">${n} commit${n === 1 ? "" : "s"}</div>`, e); hit.onmouseleave = hideTip;
+  }));
+}
+function drawFacts() {
+  const f = [[`${D.streak} days`, "longest run with commits every day"], [fmtDay(D.busiest[0]), `busiest day, ${D.busiest[1]} commits`],
+    [`${D.activeDays} of ${D.ndays}`, "days with at least one commit"], PUB ? [`${N(Math.round(D.added / D.commits))}`, "lines added per commit on average"] : [`${Math.round(D.night / D.commits * 100)} %`, "of commits between midnight and 6 am"]];
+  $("#facts").innerHTML = f.map(([b, s]) => `<div class="card fact rv in"><b>${b}</b><span>${s}</span></div>`).join("");
+  $("#act-lede").textContent = `${N(D.commits)} commits in ${D.ndays} days. Darker squares are busier days.`;
+}
+
+// ═══ connections: C# files on a ring, grouped by component
+function drawRing() {
+  if (PUB) return;
+  const svg = $("#ring"), W = 900, cx = W / 2, cy = W / 2, R = 280; svg.replaceChildren(); svg.setAttribute("viewBox", `0 0 ${W} ${W}`);
+  const nodes = F.filter(f => out[f.i] || inn[f.i]).sort((a, b) => a.g - b.g || a.folder.localeCompare(b.folder) || a.name.localeCompare(b.name));
+  const groups = [...new Set(nodes.map(n => n.g))], gap = .05, per = (Math.PI * 2 - gap * groups.length) / nodes.length;
+  let ang = -Math.PI / 2, prev = null; const pos = {};
+  for (const n of nodes) { if (n.g !== prev) { if (prev !== null) ang += gap; prev = n.g; } pos[n.i] = ang + per / 2; ang += per; }
+  const P = (a, r) => [cx + Math.cos(a) * r, cy + Math.sin(a) * r];
+  for (const g of groups) { // component arcs
+    const ns = nodes.filter(n => n.g === g), a0 = pos[ns[0].i] - per / 2, a1 = pos[ns.at(-1).i] + per / 2, [x0, y0] = P(a0, R + 8), [x1, y1] = P(a1, R + 8);
+    S("path", { d: `M${x0},${y0} A${R + 8},${R + 8} 0 ${a1 - a0 > Math.PI ? 1 : 0} 1 ${x1},${y1}`, fill: "none", stroke: `var(--a${g})`, "stroke-width": 5, "stroke-linecap": "round" }, svg);
+  }
+  const gE = S("g", {}, svg), gH = S("g", {}, svg), gN = S("g", {}, svg);
+  const curve = (a, b) => { const [x1, y1] = P(pos[a], R), [x2, y2] = P(pos[b], R);   // pulled towards the centre: a light bundle
+    return `M${x1},${y1} Q${cx + ((x1 + x2) / 2 - cx) * .15},${cy + ((y1 + y2) / 2 - cy) * .15} ${x2},${y2}`; };
+  for (const [a, b] of D.edges) if (pos[a] != null && pos[b] != null) S("path", { d: curve(a, b), fill: "none", stroke: "var(--label3)", "stroke-opacity": .13, "stroke-width": 1 }, gE);
+  const indeg = i => (inn[i] ?? []).length, mxIn = Math.max(...nodes.map(n => indeg(n.i)));
+  for (const n of nodes) {
+    const a = pos[n.i], [x, y] = P(a, R), deg = a * 180 / Math.PI, flip = Math.cos(a) < 0, [tx, ty] = P(a, R + 18);
+    S("circle", { cx: x, cy: y, r: 2.5 + indeg(n.i) / mxIn * 4, fill: `var(--a${n.g})`, stroke: "var(--bg2)", "stroke-width": 1.5 }, gN);
+    n.t = S("text", { x: tx, y: ty, "font-size": 8.5, fill: "var(--label3)", transform: `rotate(${flip ? deg + 180 : deg} ${tx} ${ty})`, "text-anchor": flip ? "end" : "start", "dominant-baseline": "middle" }, gN, n.name.replace(/\.cs$/, ""));
+    const hit = S("circle", { cx: x, cy: y, r: 9, fill: "transparent", style: "cursor:pointer" }, gN); hit.dataset.i = n.i;
+  }
+  const hl = i => {
+    gH.replaceChildren(); nodes.forEach(n => n.t.setAttribute("fill", "var(--label3)")); gE.setAttribute("opacity", i == null ? 1 : .35);
+    if (i == null) return hideTip;
+    for (const b of out[i] ?? []) { S("path", { d: curve(i, b), fill: "none", stroke: "var(--acc)", "stroke-width": 1.6 }, gH); F[b].t?.setAttribute("fill", "var(--label)"); }
+    for (const a of inn[i] ?? []) { S("path", { d: curve(a, i), fill: "none", stroke: "var(--a1)", "stroke-width": 1.6 }, gH); F[a].t?.setAttribute("fill", "var(--label)"); }
+    F[i].t.setAttribute("fill", "var(--label)");
+  };
+  svg.onmousemove = e => { const c = e.target.closest("circle[data-i]"); if (!c) { hl(null); hideTip(); return; } const f = F[c.dataset.i]; hl(f.i);
+    showTip(`<div class="p">${esc(f.p)}</div><div class="m">uses ${(out[f.i] ?? []).length} · used by ${(inn[f.i] ?? []).length}</div>`, e); };
+  svg.onmouseleave = () => { hl(null); hideTip(); };
+  const top = [...nodes].sort((a, b) => indeg(b.i) - indeg(a.i)).slice(0, 12);
+  $("#rank").innerHTML = top.map(n => `<li data-i="${n.i}"><span class="nm"><span class="dot" style="background:var(--a${n.g})"></span>${esc(n.name)}</span><span class="n">${indeg(n.i)}</span><i style="width:${indeg(n.i) / mxIn * 100}%"></i></li>`).join("");
+  $("#rank").onmouseover = e => { const li = e.target.closest("li"); if (li) hl(+li.dataset.i); };
+  $("#rank").onmouseleave = () => hl(null);
+}
+
+// ═══ hotspots
+function drawScatter() {
+  if (PUB) return;
+  const svg = $("#scatter"), W = 1000, H = 380, L = 48, R = 20, T = 14, B = 34; svg.replaceChildren(); svg.setAttribute("viewBox", `0 0 ${W} ${H}`);
+  const pts = F.filter(f => f.n > 0 && f.c > 0), mxN = Math.max(...pts.map(f => f.n)), mxC = Math.max(...pts.map(f => f.c));
+  const x = n => L + Math.log10(n) / Math.log10(mxN * 1.2) * (W - L - R), y = c => T + (1 - Math.sqrt(c / (mxC * 1.08))) * (H - T - B);
+  for (const n of [10, 100, 1000, 10000].filter(n => n < mxN * 1.2)) { S("line", { x1: x(n), x2: x(n), y1: T, y2: H - B, class: "axis" }, svg); S("text", { x: x(n), y: H - 14, "text-anchor": "middle" }, svg, `${N(n)} lines`); }
+  for (const c of [0, 5, 25, 50, 100, 150, 200, 300].filter(c => c <= mxC * 1.05)) { S("line", { x1: L, x2: W - R, y1: y(c), y2: y(c), class: "axis" }, svg); S("text", { x: L - 8, y: y(c) + 4, "text-anchor": "end" }, svg, `${c}×`); }
+  S("text", { x: L, y: H - 2 }, svg, "lines (log scale) →"); S("text", { x: W - R, y: T - 2, "text-anchor": "end" }, svg, "↑ times changed (square-root scale)");
+  const placed = [];  // label boxes (right edge x, width) and the big dots, so labels avoid both
+  for (const f of pts) if (hot.has(f)) placed.push({ x: x(f.n) + 7, y: y(f.c) + 4, w: 14 });
+  const score = f => f.n * f.c, hot = new Set([...pts].sort((a, b) => score(b) - score(a)).slice(0, 9));
+  for (const f of [...pts].sort((a, b) => hot.has(a) - hot.has(b))) {
+    const c = S("circle", { cx: x(f.n), cy: y(f.c), r: hot.has(f) ? 6 : 4, fill: hot.has(f) ? "var(--acc)" : css(mix(C.acc, C.bg2, .55)), stroke: "var(--bg2)", "stroke-width": 2 }, svg);
+    c.onmousemove = e => showTip(`<div class="p">${esc(f.p)}</div><div class="m">${N(f.n)} lines · changed ${f.c}×</div>`, e); c.onmouseleave = hideTip;
+    c.style.cursor = "pointer"; c.onclick = () => { select(f); $("#map-s").scrollIntoView({ block: "start" }); };
+    if (hot.has(f)) {
+      const label = `${AREAS[f.g].name} · ${f.name}`, w = label.length * 6.2; let ly = y(f.c) + 4;
+      while (placed.some(p => Math.abs(p.y - ly) < 13 && p.x - p.w < x(f.n) - 10 && x(f.n) - 10 - w < p.x)) ly += 13;
+      placed.push({ x: x(f.n) - 10, y: ly, w });
+      S("text", { x: x(f.n) - 10, y: ly, "text-anchor": "end", class: "lab" }, svg, label);
+    }
+  }
+}
+
+// ═══ languages, words
+function drawLangs() {
+  const mx = D.langs[0][1];
+  $("#langbars").innerHTML = D.langs.map(([l, n, k]) => `<div class="bar"><span>${esc(l)}</span><div class="t"><i style="width:${n / mx * 100}%"></i></div><span class="num">${N(n)}</span></div>`).join("");
+  if (!PUB) $("#chips").innerHTML = D.words.map(([w, n]) => `<span class="chip" style="font-size:${12 + Math.sqrt(n / D.words[0][1]) * 6}px">${esc(w)}<small>${n}</small></span>`).join("");
+}
+
+function redraw() { readColors(); drawKpis(); drawAreas(); sizeMap(); drawStack(); drawCal(); drawChurn(); drawPunch(); drawFacts(); drawRing(); drawScatter(); drawLangs(); if (!PUB) sel ? select(sel) : detailEmpty(); }
+buildMap(); setWhen(last); redraw();
+new ResizeObserver(() => { if (!raf) sizeMap(); }).observe($("#map"));
+document.fonts?.ready.then(() => sizeMap());
+</script>
+</body>
+</html>

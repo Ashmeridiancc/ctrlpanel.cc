@@ -155,6 +155,18 @@ For IT service providers there are **reseller plans** (10, 50 or unlimited licen
 > [!IMPORTANT]
 > Only install ctrlpanel on devices you own or are allowed to manage. Watching someone's screen without their knowledge is illegal in many places.
 
+## Under the hood
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="media/atlas-dark.png">
+    <img alt="Codebase atlas: lines of code per component and how they grew since the first commit" src="media/atlas-light.png" width="100%">
+  </picture>
+</p>
+
+About 83,000 lines of C#, JavaScript and Python, written in six weeks and checked by about 600 automated tests.
+The [interactive atlas](https://ashmeridiancc.github.io/ctrlpanel.cc/atlas/) replays how it grew, day by day.
+
 ## Support
 
 Questions, ideas or another payment method: join the [Discord](https://ctrlpanel.cc/discord) and open a ticket in `#questions`.
