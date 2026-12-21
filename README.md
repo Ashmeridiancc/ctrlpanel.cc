@@ -170,10 +170,10 @@ The [interactive atlas](https://ashmeridiancc.github.io/ctrlpanel.cc/atlas/) rep
 
 ## Support
 
-Questions, ideas or another payment method: join the [Discord](https://ctrlpanel.cc/discord) and open a ticket in `#questions`.
+Questions, ideas or another payment method: join the [Discord](https://ctrlpanel.cc/discord) and open a ticket in `#questions`, or write to [support@ctrlpanel.cc](mailto:support@ctrlpanel.cc).
 
 <br>
 
 <p align="center">
-  <sub><a href="https://ctrlpanel.cc">ctrlpanel.cc</a> · © ctrlpanel</sub>
+  <sub><a href="https://ctrlpanel.cc">ctrlpanel.cc</a> · © ctrlpanel · <a href="LICENSE">All rights reserved</a></sub>
 </p>
