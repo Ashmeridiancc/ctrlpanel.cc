@@ -16,7 +16,7 @@
 
 <p align="center">
   <img alt="Windows 10, 11 and Server" src="https://img.shields.io/badge/Windows-10%20%7C%2011%20%7C%20Server-3e63dd?style=flat-square">
-  <img alt="Linux x64" src="https://img.shields.io/badge/Linux-x64-3e63dd?style=flat-square">
+  <img alt="Linux x64 and ARM64" src="https://img.shields.io/badge/Linux-x64%20%7C%20ARM64-3e63dd?style=flat-square">
   <img alt="Any browser" src="https://img.shields.io/badge/panel-any%20browser-17171a?style=flat-square">
 </p>
 
@@ -28,7 +28,7 @@ The agent on each device connects out to ctrlpanel, so you open no ports and nee
 <p align="center">
   <a href="https://ctrlpanel.cc"><img src="media/cta-trial.svg" alt="Try 7 days free" height="48"></a>
   <br>
-  <sub>✓ Everything in Max, on one device. No card needed</sub>
+  <sub>✓ Everything included, on 5 devices. No card needed</sub>
   <br>
   <sub>✓ Runs without being flagged by Windows Defender</sub>
 </p>
@@ -76,7 +76,7 @@ The agent on each device connects out to ctrlpanel, so you open no ports and nee
 <td width="33%" valign="top">
 <img src="media/icons/files.svg" width="40" alt=""><br>
 <b>Files</b><br>
-<sub>Browse, search and edit. Resumable transfers, admin files, share links and one file to many devices.</sub>
+<sub>Browse, search and edit. Resumable transfers, admin files and one file to many devices.</sub>
 </td>
 <td width="33%" valign="top">
 <img src="media/icons/users.svg" width="40" alt=""><br>
@@ -112,7 +112,7 @@ The agent on each device connects out to ctrlpanel, so you open no ports and nee
 | Remote desktop, view or control | Processes and services | Live and history graphs |
 | Private desktop | Software and autostart | Security status |
 | Terminal, user or admin | Registry and certificates | Hardware inventory |
-| Files and share links | Local users and sessions | Event logs |
+| Files, upload and download | Local users and sessions | Event logs |
 | Messages to the screen | Restart, shut down, lock | Network and open ports |
 
 | Automation | Control | Teams |
@@ -129,15 +129,16 @@ The agent on each device connects out to ctrlpanel, so you open no ports and nee
 
 |  | **Basic** | **Pro** | **Max** |
 |---|:---:|:---:|:---:|
-| Devices | 2 | 5 | 25 |
-| Monthly | 4,99 € | 19,99 € | 24,99 € |
-| Yearly | 49 € | 199 € | 249 € |
-| Overview, status, remote desktop | ✓ | ✓ | ✓ |
-| Terminal, files, processes, script library, alerts | | ✓ | ✓ |
-| Admin rights, schedules, bulk actions, inventory, sharing | | | ✓ |
+| Devices | 3 | 25 | 100 |
+| Monthly | 6,99 € | 34,99 € | 79 € |
+| Yearly | 69 € | 349 € | 790 € |
+| Extra devices | | +10 for 9 € a month | +10 for 9 € a month |
+| Remote desktop, terminal, files, processes, script library, alerts | ✓ | ✓ | ✓ |
+| Admin rights, schedules, bulk actions, inventory, sharing | | ✓ | ✓ |
+| Priority support | | | ✓ |
 
-Start with **7 days free**: everything in Max, on one device. Paid with **Bitcoin**, so no card or bank details are ever involved.
-For IT service providers there are **reseller plans** (10, 50 or unlimited license keys). Full comparison on [ctrlpanel.cc/pricing](https://ctrlpanel.cc/pricing).
+You pay per device, not per technician. Start with **7 days free**: everything included, on 5 devices. Paid with **Bitcoin**, so no card or bank details are ever involved.
+For IT service providers there are **reseller plans** (150, 500 or 1,500 devices, unlimited customers). Full comparison on [ctrlpanel.cc/pricing](https://ctrlpanel.cc/pricing).
 
 ## Get started
 
@@ -164,7 +165,7 @@ For IT service providers there are **reseller plans** (10, 50 or unlimited licen
   </picture>
 </p>
 
-About 83,000 lines of C#, JavaScript and Python, written in six weeks and checked by about 600 automated tests.
+About 86,000 lines of C#, JavaScript and Python, written in six weeks and checked by more than 670 automated tests.
 The [interactive atlas](https://ashmeridiancc.github.io/ctrlpanel.cc/atlas/) replays how it grew, day by day.
 
 ## Support
